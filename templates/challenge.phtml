@@ -1,0 +1,198 @@
+<?php
+/**
+ * @var array  $challenge  From SlidingCaptcha::issue()
+ * @var string $returnTo   Sanitized URL to send the visitor back to on success
+ */
+?><!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verifying you're human&hellip;</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root { color-scheme: dark; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; min-height: 100vh; align-items: center; justify-content: center;
+    margin: 0; background: #0f172a; color: #e2e8f0;
+  }
+  .card {
+    background: #1e293b; padding: 28px 32px; border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.4); max-width: 380px; width: 100%; text-align: center;
+  }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p.hint { font-size: 13px; color: #94a3b8; margin: 0 0 18px; }
+  #puzzle-wrap { position: relative; margin: 0 auto 16px; width: 300px; max-width: 100%; }
+  canvas#board { display: block; border-radius: 8px; background: #334155; }
+  canvas#piece { position: absolute; top: 0; left: 0; cursor: grab; touch-action: none; }
+  canvas#piece:active { cursor: grabbing; }
+  .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  input[type=range] { flex: 1; }
+  #status { margin-top: 14px; font-size: 13px; min-height: 18px; }
+  #status.ok { color: #4ade80; }
+  #status.err { color: #f87171; }
+  button {
+    margin-top: 12px; background: #4f46e5; color: white; border: none;
+    padding: 10px 22px; border-radius: 8px; font-size: 14px; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  noscript { display: block; margin-top: 14px; color: #f87171; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Quick check</h1>
+  <p class="hint">Slide the piece into the outlined gap, then press Verify.</p>
+
+  <div id="puzzle-wrap">
+    <canvas id="board" width="<?= (int)$challenge['canvas_width'] ?>" height="<?= (int)$challenge['canvas_height'] ?>"></canvas>
+    <canvas id="piece" width="<?= (int)$challenge['piece_size'] ?>" height="<?= (int)$challenge['piece_size'] ?>"></canvas>
+  </div>
+
+  <div class="slider-row">
+    <input type="range" id="slider" min="0" max="<?= (int)$challenge['canvas_width'] - (int)$challenge['piece_size'] ?>" value="0">
+  </div>
+
+  <button id="submitBtn" disabled>Verify</button>
+  <div id="status" role="status" aria-live="polite"></div>
+  <noscript>JavaScript is required to complete this check. Please enable it and reload the page.</noscript>
+</div>
+
+<script>
+(function () {
+  var CFG = {
+    targetX: <?= (int)$challenge['target_x'] ?>,
+    targetY: <?= (int)$challenge['target_y'] ?>,
+    pieceSize: <?= (int)$challenge['piece_size'] ?>,
+    width: <?= (int)$challenge['canvas_width'] ?>,
+    height: <?= (int)$challenge['canvas_height'] ?>,
+    returnTo: <?= json_encode($returnTo) ?>,
+    verifyUrl: <?= json_encode('?captcha_guard_action=verify') ?>
+  };
+
+  var board = document.getElementById('board');
+  var bctx = board.getContext('2d');
+  var pieceCanvas = document.getElementById('piece');
+  var pctx = pieceCanvas.getContext('2d');
+  var slider = document.getElementById('slider');
+  var submitBtn = document.getElementById('submitBtn');
+  var statusEl = document.getElementById('status');
+
+  var moveEvents = 0;
+  var solved = false;
+
+  function drawBackground() {
+    var grad = bctx.createLinearGradient(0, 0, CFG.width, CFG.height);
+    grad.addColorStop(0, '#6366f1');
+    grad.addColorStop(1, '#0ea5e9');
+    bctx.fillStyle = grad;
+    bctx.fillRect(0, 0, CFG.width, CFG.height);
+
+    // Decorative texture only — the check is purely positional/behavioral,
+    // so the picture itself carries no secret.
+    bctx.globalAlpha = 0.25;
+    for (var i = 0; i < 10; i++) {
+      bctx.beginPath();
+      bctx.arc(Math.random() * CFG.width, Math.random() * CFG.height, 10 + Math.random() * 30, 0, Math.PI * 2);
+      bctx.fillStyle = '#ffffff';
+      bctx.fill();
+    }
+    bctx.globalAlpha = 1;
+
+    bctx.save();
+    bctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    bctx.lineWidth = 2;
+    bctx.strokeRect(CFG.targetX + 1, CFG.targetY + 1, CFG.pieceSize - 2, CFG.pieceSize - 2);
+    bctx.restore();
+  }
+
+  function drawPiece() {
+    pctx.clearRect(0, 0, CFG.pieceSize, CFG.pieceSize);
+    var grad = pctx.createLinearGradient(0, 0, CFG.pieceSize, CFG.pieceSize);
+    grad.addColorStop(0, '#f59e0b');
+    grad.addColorStop(1, '#ef4444');
+    pctx.fillStyle = grad;
+    pctx.fillRect(0, 0, CFG.pieceSize, CFG.pieceSize);
+    pctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    pctx.lineWidth = 2;
+    pctx.strokeRect(1, 1, CFG.pieceSize - 2, CFG.pieceSize - 2);
+  }
+
+  function positionPiece(x) {
+    pieceCanvas.style.left = x + 'px';
+    pieceCanvas.style.top = CFG.targetY + 'px';
+  }
+
+  drawBackground();
+  drawPiece();
+  positionPiece(0);
+
+  slider.addEventListener('input', function () {
+    moveEvents++;
+    positionPiece(parseInt(slider.value, 10));
+    submitBtn.disabled = false;
+  });
+
+  // Direct drag on the piece itself feeds the same slider value, for a more
+  // natural feel on touch/mouse.
+  var dragging = false;
+  pieceCanvas.addEventListener('pointerdown', function (e) {
+    dragging = true;
+    pieceCanvas.setPointerCapture(e.pointerId);
+  });
+  pieceCanvas.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    moveEvents++;
+    var rect = board.getBoundingClientRect();
+    var x = Math.max(0, Math.min(CFG.width - CFG.pieceSize, e.clientX - rect.left - CFG.pieceSize / 2));
+    slider.value = Math.round(x);
+    positionPiece(Math.round(x));
+    submitBtn.disabled = false;
+  });
+  ['pointerup', 'pointercancel'].forEach(function (evt) {
+    pieceCanvas.addEventListener(evt, function () { dragging = false; });
+  });
+
+  submitBtn.addEventListener('click', function () {
+    if (solved) return;
+    submitBtn.disabled = true;
+    statusEl.className = '';
+    statusEl.textContent = 'Checking…';
+
+    var body = new URLSearchParams();
+    body.set('x', slider.value);
+    body.set('moves', String(moveEvents));
+    body.set('return_to', CFG.returnTo);
+
+    fetch(CFG.verifyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      credentials: 'same-origin'
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data.ok) {
+          solved = true;
+          statusEl.className = 'ok';
+          statusEl.textContent = 'Verified — redirecting…';
+          setTimeout(function () {
+            window.location.href = data.redirect || CFG.returnTo || '/';
+          }, 400);
+        } else {
+          statusEl.className = 'err';
+          statusEl.textContent = 'Not quite — try again.';
+          submitBtn.disabled = false;
+        }
+      })
+      .catch(function () {
+        statusEl.className = 'err';
+        statusEl.textContent = 'Network error — try again.';
+        submitBtn.disabled = false;
+      });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# Block all direct HTTP access to the runtime data files in this folder.
+# (Best practice is still to move storage_dir in config.php to somewhere
+# outside the public web root entirely — this .htaccess is a safety net for
+# when that isn't possible, and only works on Apache with AllowOverride On.)
+
+# Apache 2.4+
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+
+# Apache 2.2 fallback
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
